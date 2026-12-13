@@ -9,6 +9,15 @@ from functools import wraps
 from .tripo3d import TripoClient, TripoAPIError, TaskStatus
 from .logger import get_logger
 
+
+def resolve_negative_prompt(scene):
+    """Return a stripped negative prompt only when enabled and non-empty, else None."""
+    if getattr(scene, "enable_negative_prompts", False):
+        text = (getattr(scene, "negative_prompts", "") or "").strip()
+        if text:
+            return text
+    return None
+
 async def receive_one(client, tid, context):
     current_task = None
     for task in context.scene.tripo_tasks:
@@ -137,7 +146,7 @@ def generation(context, task_type):
                         )
                     task_id = await client.text_to_model(
                         prompt=prompt,
-                        negative_prompt=context.scene.negative_prompts,
+                        negative_prompt=resolve_negative_prompt(context.scene),
                         model_version=context.scene.model_version,
                         face_limit=context.scene.face_limit if context.scene.use_custom_face_limit else None,
                         texture=context.scene.texture,
@@ -206,7 +215,12 @@ def generation(context, task_type):
         except Exception as e:
             get_logger().error(f"Error downloading model: {str(e)}")
             show_error_dialog(f"Error downloading model: {str(e)}")
-    model_file, render_image_result, task_info = asyncio.run(submit_and_download())
+            return None
+
+    outcome = asyncio.run(submit_and_download())
+    if outcome is None:
+        return None
+    model_file, render_image_result, task_info = outcome
     def import_model(model_file):
         # Deselect all objects first
         bpy.ops.object.select_all(action="DESELECT")
